@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GOD'S EYE // OSINT Global Tracker</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+    <aside class="sidebar">
+        <div>
+            <div class="hud-header">
+                <h1>GOD'S EYE</h1>
+                <div class="hud-subtitle">OSINT MULTI-LAYER SURVEILLANCE</div>
+            </div>
+
+            <div class="controls-section">
+                <div class="section-title">// Seleziona Flussi Dati</div>
+
+                <label class="layer-toggle">
+                    <span class="layer-label">
+                        <span class="dot dot-cam"></span>
+                        Telecamere Pubbliche
+                    </span>
+                    <input type="checkbox" id="toggle-cameras" checked>
+                </label>
+
+                <label class="layer-toggle">
+                    <span class="layer-label">
+                        <span class="dot dot-flight"></span>
+                        Radar Aerei (ADS-B)
+                    </span>
+                    <input type="checkbox" id="toggle-flights" checked>
+                </label>
+
+                <label class="layer-toggle">
+                    <span class="layer-label">
+                        <span class="dot dot-ship"></span>
+                        Rotte Navi (AIS)
+                    </span>
+                    <input type="checkbox" id="toggle-ships" checked>
+                </label>
+
+                <div class="quick-actions">
+                    <button class="hud-btn" onclick="setAllLayers(true)">ATTIVA TUTTI</button>
+                    <button class="hud-btn" onclick="setAllLayers(false)">NASCONDI</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="telemetry-box">
+            <div>SISTEMA: <span class="status-online">● OPERATIVO</span></div>
+            <div>TELECAMERE ATTIVE: <span id="count-cams">0</span></div>
+            <div>AEREI TRACCIATI: <span id="count-flights">0</span></div>
+            <div>NAVI MONITORATE: <span id="count-ships">0</span></div>
+            <div style="margin-top: 8px; color: #4da699;">
+                CURSORE: <span id="mouse-coords">0.000, 0.000</span>
+            </div>
+        </div>
+    </aside>
+
+    <main class="map-container">
+        <div class="hud-overlay">
+            [ ZOOM & DRAG LIBERO // CLICCA SUI NODI PER DETTAGLI ]
+        </div>
+        <div id="map"></div>
+    </main>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        const map = L.map('map', {
+            center: [30, 10],
+            zoom: 3,
+            minZoom: 2
+        });
+
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; OpenStreetMap &copy; CARTO',
+            subdomains: 'abcd',
+            maxZoom: 19
+        }).addTo(map);
+
+        map.on('mousemove', (e) => {
+            document.getElementById('mouse-coords').innerText = 
+                `${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)}`;
+        });
+
+        const camerasLayer = L.layerGroup().addTo(map);
+        const flightsLayer = L.layerGroup().addTo(map);
+        const shipsLayer = L.layerGroup().addTo(map);
+
+        document.getElementById('toggle-cameras').addEventListener('change', (e) => {
+            e.target.checked ? map.addLayer(camerasLayer) : map.removeLayer(camerasLayer);
+        });
+
+        document.getElementById('toggle-flights').addEventListener('change', (e) => {
+            e.target.checked ? map.addLayer(flightsLayer) : map.removeLayer(flightsLayer);
+        });
+
+        document.getElementById('toggle-ships').addEventListener('change', (e) => {
+            e.target.checked ? map.addLayer(shipsLayer) : map.removeLayer(shipsLayer);
+        });
+
+        function setAllLayers(state) {
+            document.getElementById('toggle-cameras').checked = state;
+            document.getElementById('toggle-flights').checked = state;
+            document.getElementById('toggle-ships').checked = state;
+
+            if (state) {
+                map.addLayer(camerasLayer);
+                map.addLayer(flightsLayer);
+                map.addLayer(shipsLayer);
+            } else {
+                map.removeLayer(camerasLayer);
+                map.removeLayer(flightsLayer);
+                map.removeLayer(shipsLayer);
+            }
+        }
+
+        async function loadCameras() {
+            const res = await fetch('/api/cameras');
+            const cameras = await res.json();
+            camerasLayer.clearLayers();
+            document.getElementById('count-cams').innerText = cameras.length;
+
+            const camIcon = L.divIcon({
+                className: 'marker-cam',
+                iconSize: [12, 12]
+            });
+
+            cameras.forEach(cam => {
+                L.marker([cam.lat, cam.lon], { icon: camIcon })
+                    .bindPopup(`
+                        <div class="popup-title">[${cam.id}] ${cam.name}</div>
+                        <div>INFO: ${cam.stream_info}</div>
+                        <div>COORDS: ${cam.lat}, ${cam.lon}</div>
+                        <a href="${cam.url}" target="_blank" class="popup-link">APRI STREAM PUBBLICO &rarr;</a>
+                    `)
+                    .addTo(camerasLayer);
+            });
+        }
+
+        async function loadFlights() {
+            const res = await fetch('/api/flights');
+            const flights = await res.json();
+            flightsLayer.clearLayers();
+            document.getElementById('count-flights').innerText = flights.length;
+
+            flights.forEach(f => {
+                const flightIcon = L.divIcon({
+                    className: 'marker-flight',
+                    html: `<div style="transform: rotate(${f.heading}deg);">✈</div>`,
+                    iconSize: [16, 16]
+                });
+
+                L.marker([f.lat, f.lon], { icon: flightIcon })
+                    .bindPopup(`
+                        <div class="popup-title">VOLO: ${f.callsign}</div>
+                        <div>ICAO24: ${f.icao}</div>
+                        <div>ORIGINE: ${f.origin}</div>
+                        <div>ALTITUDINE: ${Math.round(f.altitude)} m</div>
+                        <div>VELOCITÀ: ${Math.round(f.velocity * 3.6)} km/h</div>
+                    `)
+                    .addTo(flightsLayer);
+            });
+        }
+
+        async function loadShips() {
+            const res = await fetch('/api/ships');
+            const ships = await res.json();
+            shipsLayer.clearLayers();
+            document.getElementById('count-ships').innerText = ships.length;
+
+            const shipIcon = L.divIcon({
+                className: 'marker-ship',
+                iconSize: [10, 10]
+            });
+
+            ships.forEach(ship => {
+                L.marker([ship.lat, ship.lon], { icon: shipIcon })
+                    .bindPopup(`
+                        <div class="popup-title">NAVE: ${ship.name}</div>
+                        <div>MMSI: ${ship.mmsi}</div>
+                        <div>TIPO: ${ship.type}</div>
+                        <div>VELOCITÀ: ${ship.speed}</div>
+                    `)
+                    .addTo(shipsLayer);
+
+                if (ship.route) {
+                    L.polyline(ship.route, {
+                        color: '#ffaa00',
+                        weight: 2,
+                        dashArray: '5, 8',
+                        opacity: 0.7
+                    }).addTo(shipsLayer);
+                }
+            });
+        }
+
+        loadCameras();
+        loadShips();
+        loadFlights();
+        setInterval(loadFlights, 15000);
+    </script>
+</body>
+</html>
