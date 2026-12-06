@@ -11,18 +11,51 @@ body {
     display: flex;
     height: 100vh;
     overflow: hidden;
+    position: relative;
 }
 
+/* Pulsante Menu a comparsa (3 linee) */
+.menu-btn {
+    position: absolute;
+    top: 15px;
+    left: 15px;
+    z-index: 2000;
+    background: rgba(5, 12, 15, 0.9);
+    border: 1px solid #00ffcc;
+    color: #00ffcc;
+    padding: 10px 14px;
+    font-size: 1.2rem;
+    cursor: pointer;
+    box-shadow: 0 0 10px rgba(0, 255, 204, 0.3);
+    border-radius: 4px;
+}
+
+.menu-btn:hover {
+    background: #00ffcc;
+    color: #030708;
+}
+
+/* Sidebar Laterale a scomparsa */
 .sidebar {
+    position: absolute;
+    top: 0;
+    left: 0;
     width: 310px;
+    height: 100%;
     background: rgba(5, 12, 15, 0.96);
     border-right: 1px solid #00ffcc;
-    box-shadow: 0 0 20px rgba(0, 255, 204, 0.15);
-    padding: 20px;
+    box-shadow: 5px 0 20px rgba(0, 255, 204, 0.2);
+    padding: 70px 20px 20px 20px; /* Spazio in alto per non sovrapporsi al pulsante */
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    z-index: 1000;
+    z-index: 1500;
+    transition: transform 0.3s ease-in-out;
+}
+
+/* Classe per nascondere il menu */
+.sidebar.hidden {
+    transform: translateX(-100%);
 }
 
 .hud-header h1 {
@@ -132,12 +165,19 @@ body {
 .map-container {
     flex: 1;
     position: relative;
+    width: 100%;
+    height: 100%;
 }
 
 #map {
     width: 100%;
     height: 100%;
     background-color: #030708;
+}
+
+/* FILTRO MAPPA SCURA SENZA API KEY (Rende la terra visibile in stile cyberpunk) */
+.leaflet-tile {
+    filter: invert(100%) hue-rotate(180deg) brightness(90%) contrast(95%);
 }
 
 .hud-overlay {
@@ -203,4 +243,4 @@ body {
 .popup-link:hover {
     background: #00ff66;
     color: #000;
-      }
+}
