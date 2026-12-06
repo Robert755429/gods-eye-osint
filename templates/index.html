@@ -9,7 +9,11 @@
 </head>
 <body>
 
-    <aside class="sidebar">
+    <!-- Pulsante con le 3 linee per aprire/chiudere il menu -->
+    <button class="menu-btn" onclick="toggleSidebar()">☰</button>
+
+    <!-- Menu Laterale di Controllo -->
+    <aside class="sidebar" id="sidebar">
         <div>
             <div class="hud-header">
                 <h1>GOD'S EYE</h1>
@@ -61,24 +65,35 @@
         </div>
     </aside>
 
+    <!-- Mappa Globale Interattiva -->
     <main class="map-container">
         <div class="hud-overlay">
-            [ ZOOM & DRAG LIBERO // CLICCA SUI NODI PER DETTAGLI ]
+            [ ZOOM & DRAG LIBERO // CLICCA SUI NODI ]
         </div>
         <div id="map"></div>
     </main>
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script>
+        // Funzione per aprire/chiudere il menu laterale con le 3 linee
+        function toggleSidebar() {
+            const sidebar = document.getElementById('sidebar');
+            sidebar.classList.toggle('hidden');
+        }
+
         const map = L.map('map', {
             center: [30, 10],
             zoom: 3,
-            minZoom: 2
+            minZoom: 2,
+            zoomControl: false
         });
 
-        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-            attribution: '&copy; OpenStreetMap &copy; CARTO',
-            subdomains: 'abcd',
+        // Aggiungiamo i controlli dello zoom in basso a destra per comodità su mobile
+        L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+        // Tile layer standard di OpenStreetMap (resi scuri tramite CSS filter per evitare errori API)
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; OpenStreetMap contributors',
             maxZoom: 19
         }).addTo(map);
 
@@ -127,7 +142,7 @@
 
             const camIcon = L.divIcon({
                 className: 'marker-cam',
-                iconSize: [12, 12]
+                iconSize: [10, 10]
             });
 
             cameras.forEach(cam => {
@@ -175,7 +190,7 @@
 
             const shipIcon = L.divIcon({
                 className: 'marker-ship',
-                iconSize: [10, 10]
+                iconSize: [8, 8]
             });
 
             ships.forEach(ship => {
