@@ -1,58 +1,104 @@
+import os
+import time
+import requests
 from flask import Blueprint, jsonify
-import random
 
 cameras_bp = Blueprint('cameras', __name__)
 
+# ---------------------------------------------------------------------------
+# Telecamere pubbliche reali tramite Windy Webcams API
+# ---------------------------------------------------------------------------
+# La vecchia versione generava 1000 puntini a CASO attorno a poche città,
+# tutti collegati alla stessa pagina generica della città: non erano
+# telecamere vere, solo decorazione.
+#
+# Qui invece colleghiamo l'app al vero database di webcam pubbliche di Windy
+# (70.000+ webcam nel mondo, ciascuna con le sue coordinate precise e il suo
+# link diretto). E' gratuito, basta una API key:
+#
+#   1. Vai su https://api.windy.com/keys e crea una chiave gratuita (free tier)
+#   2. Su Render, in "Environment", aggiungi la variabile:
+#        WINDY_API_KEY = <la tua chiave>
+#   3. Redeploy: ogni puntino sulla mappa sara' una webcam vera, con un link
+#      che apre esattamente quella webcam.
+#
+# Senza chiave impostata, l'endpoint risponde con una lista vuota (niente
+# puntini finti) e stampa nei log come procedere.
+#
+# Nota: il free tier di Windy permette offset fino a 1000 e max 50 risultati
+# per chiamata => fino a 1000 webcam reali, che e' esattamente la quantita'
+# che l'app mostrava gia'. Il risultato viene tenuto in cache in RAM per non
+# fare 20 chiamate ad ogni refresh della pagina (poca RAM, meno richieste).
+
+WINDY_API_KEY = os.environ.get("WINDY_API_KEY")
+WINDY_BASE = "https://api.windy.com/webcams/api/v3/webcams"
+
+CACHE_TTL_SECONDS = 1800  # 30 minuti
+_cache = {"data": [], "ts": 0}
+
+
+def _fetch_page(offset, limit=50):
+    headers = {"x-windy-api-key": WINDY_API_KEY}
+    params = {
+        "limit": limit,
+        "offset": offset,
+        "include": "location,urls,categories",
+    }
+    r = requests.get(WINDY_BASE, headers=headers, params=params, timeout=8)
+    if r.status_code != 200:
+        print(f"[cameras] Windy API risposta {r.status_code} all'offset {offset}: {r.text[:200]}")
+        return []
+    return r.json().get("webcams", [])
+
+
+def _fetch_all_real_cameras(max_total=1000, page_size=50):
+    cameras = []
+    offset = 0
+    while offset < max_total:
+        batch = _fetch_page(offset, page_size)
+        if not batch:
+            break
+        for cam in batch:
+            loc = cam.get("location") or {}
+            lat, lon = loc.get("latitude"), loc.get("longitude")
+            if lat is None or lon is None:
+                continue
+            urls = cam.get("urls") or {}
+            cats = cam.get("categories") or []
+            cat_names = ", ".join(c.get("name", "") for c in cats) or "Webcam pubblica"
+            cameras.append({
+                "id": f"CAM-{cam.get('webcamId')}",
+                "name": f"{cam.get('title', 'Webcam')} — {loc.get('city', '')}, {loc.get('country', '')}".strip(", "),
+                "lat": lat,
+                "lon": lon,
+                "city": loc.get("city"),
+                "country": loc.get("country"),
+                "stream_info": cat_names,
+                # Link diretto alla pagina di QUESTA webcam precisa, non a un hub generico
+                "url": urls.get("detail") or f"https://www.windy.com/webcams/{cam.get('webcamId')}",
+            })
+        offset += page_size
+    return cameras
+
+
 @cameras_bp.route("/api/cameras")
 def get_cameras():
-    cameras = []
-    
-    # Hub geografici di riferimento con link ai portali di streaming verificati
-    regions = [
-        ("Roma", 41.9028, 12.4964, "Italia", "https://www.skylinewebcams.com/it/webcam/italia/lazio/roma.html"),
-        ("Milano", 45.4642, 9.1900, "Italia", "https://www.skylinewebcams.com/it/webcam/italia/lombardia/milano.html"),
-        ("Napoli", 40.8518, 14.2681, "Italia", "https://www.skylinewebcams.com/it/webcam/italia/campania/napoli.html"),
-        ("Torino", 45.0703, 7.6869, "Italia", "https://www.skylinewebcams.com/it/webcam/italia/piemonte/torino.html"),
-        ("Venezia", 45.4408, 12.3155, "Italia", "https://www.skylinewebcams.com/it/webcam/italia/veneto/venezia.html"),
-        ("Firenze", 43.7696, 11.2558, "Italia", "https://www.skylinewebcams.com/it/webcam/italia/toscana/firenze.html"),
-        ("Verona", 45.4384, 10.9916, "Italia", "https://www.skylinewebcams.com/it/webcam/italia/veneto/verona.html"),
-        ("Trieste", 45.6495, 13.7768, "Italia", "https://www.skylinewebcams.com/it/webcam/italia/friuli-venezia-giulia/trieste.html"),
-        ("Bologna", 44.4949, 11.3426, "Italia", "https://www.skylinewebcams.com/it/webcam/italia/emilia-romagna/bologna.html"),
-        ("Palermo", 38.1157, 13.3615, "Italia", "https://www.skylinewebcams.com/it/webcam/italia/sicilia/palermo.html"),
-        ("Genova", 44.4056, 8.9463, "Italia", "https://www.skylinewebcams.com/it/webcam/italia/liguria/genova.html"),
-        
-        # Capitali e Metropoli Internazionali
-        ("New York", 40.7128, -74.0060, "Stati Uniti", "https://www.earthcam.com/usa/newyork/timessquare/"),
-        ("Las Vegas", 36.1147, -115.1728, "Stati Uniti", "https://www.earthcam.com/usa/nevada/lasvegas/strip/"),
-        ("Londra", 51.5074, -0.1278, "Regno Unito", "https://www.skylinewebcams.com/it/webcam/regno-unito/inghilterra/londra.html"),
-        ("Parigi", 48.8566, 2.3522, "Francia", "https://www.skylinewebcams.com/it/webcam/francia/ile-de-france/parigi.html"),
-        ("Berlino", 52.5200, 13.4050, "Germania", "https://www.skylinewebcams.com/it/webcam/germania/berlino.html"),
-        ("Tokyo", 35.6762, 139.6503, "Giappone", "https://www.earthcam.com/world/japan/tokyo/"),
-        ("Sydney", -33.8688, 151.2093, "Australia", "https://www.skylinewebcams.com/it/webcam/australia/nuovo-galles-del-sud/sydney.html"),
-        ("Rio de Janeiro", -22.9068, -43.1729, "Brasile", "https://www.skylinewebcams.com/it/webcam/brasile/rio-de-janeiro.html")
-    ]
+    if not WINDY_API_KEY:
+        print("[cameras] WINDY_API_KEY non impostata: vedi i commenti in routes/cameras.py per attivare le webcam reali.")
+        return jsonify([])
 
-    cam_id_counter = 1
+    now = time.time()
+    if _cache["data"] and (now - _cache["ts"]) < CACHE_TTL_SECONDS:
+        return jsonify(_cache["data"])
 
-    # Generazione programmata di 1000 nodi distribuiti con precisione geografica
-    while len(cameras) < 1000:
-        city, base_lat, base_lon, country, base_url = random.choice(regions)
-        
-        # Scostamento leggero per coprire i vari quartieri urbani
-        lat_offset = random.uniform(-0.06, 0.06)
-        lon_offset = random.uniform(-0.06, 0.06)
-        
-        cameras.append({
-            "id": f"CAM-NOD-{cam_id_counter:04d}",
-            "name": f"{city} - Nodo Sorveglianza #{cam_id_counter}",
-            "lat": round(base_lat + lat_offset, 4),
-            "lon": round(base_lon + lon_offset, 4),
-            "city": city,
-            "country": country,
-            "stream_info": "Feed Pubblico / Traffico Urbano",
-            "url": base_url
-        })
-        cam_id_counter += 1
+    try:
+        cameras = _fetch_all_real_cameras()
+    except Exception as e:
+        print(f"[cameras] Errore nel recupero delle webcam reali: {e}")
+        cameras = _cache["data"]  # meglio i dati vecchi che niente, se li abbiamo
 
-    return jsonify(cameras)
-    
+    if cameras:
+        _cache["data"] = cameras
+        _cache["ts"] = now
+
+    return jsonify(_cache["data"])
